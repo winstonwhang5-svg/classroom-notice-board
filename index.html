@@ -101,57 +101,429 @@
   <div class="toast" id="toast"></div>
 
 <script>
+
   // Add the Supabase Project URL and publishable key after creating your project.
   const SUPABASE_URL = "YOUR_SUPABASE_URL";
   const SUPABASE_ANON_KEY = "YOUR_SUPABASE_PUBLISHABLE_KEY";
-  let db = null, session = null, me = null, classmates = [], postsCache = [], authMode = "login", realtimeChannel = null, toastTimer = null;
+  let db = null, session = null, me = null, classmates = [], realtimeChannel = null, toastTimer = null;
+  let authMode = "login";
   const $ = (id) => document.getElementById(id);
-  const configured = SUPABASE_URL.startsWith("https://") && (SUPABASE_ANON_KEY.startsWith("eyJ") || SUPABASE_ANON_KEY.startsWith("sb_publishable_"));
-  function escapeHTML(value){return String(value ?? "").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-  function initials(name){return String(name||"?").trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();}
-  function colorFor(text){const colors=["#eeeaff","#ffe8ef","#e0f6ed","#fff0cb","#e3efff","#fbe5dc"];let n=0;for(const c of String(text||""))n=(n+c.charCodeAt(0))%colors.length;return colors[n];}
-  function ago(value){const ms=Date.now()-new Date(value).getTime(),m=Math.floor(ms/60000);if(m<1)return"just now";if(m<60)return m+"m ago";const h=Math.floor(m/60);if(h<24)return h+"h ago";const d=Math.floor(h/24);return d+"d ago";}
-  function toast(message){$("toast").textContent=message;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),2600);}
-  function showAuth(){ $("authScreen").hidden=false;$("app").hidden=true;$("topActions").hidden=true; }
-  function showApp(){ $("authScreen").hidden=true;$("app").hidden=false;$("topActions").hidden=false; }
-  function setAuthMode(mode){authMode=mode;$("loginTab").classList.toggle("active",mode==="login");$("signupTab").classList.toggle("active",mode==="signup");$("signupFields").hidden=mode!=="signup";$("authSubmit").textContent=mode==="login"?"Log in to the board →":"Join the class board →";$("password").autocomplete=mode==="login"?"current-password":"new-password";}
-  $("loginTab").onclick=()=>setAuthMode("login");$("signupTab").onclick=()=>setAuthMode("signup");
-  $("authForm").addEventListener("submit",async e=>{e.preventDefault();if(!db){toast("The database has not been connected yet.");return;}const email=$("email").value.trim(),password=$("password").value;const btn=$("authSubmit");btn.disabled=true;btn.textContent="One moment...";
-    try{let result;if(authMode==="signup"){const username=$("username").value.trim().toLowerCase(),display_name=$("displayName").value.trim();if(!/^[a-z0-9_]{3,20}$/.test(username))throw new Error("Username must be 3–20 characters using letters, numbers or _.");if(display_name.length<2)throw new Error("Please enter your name.");result=await db.auth.signUp({email,password,options:{data:{username,display_name}}});}else{result=await db.auth.signInWithPassword({email,password});}if(result.error)throw result.error;if(authMode==="signup"&&!result.data.session){$("emailNotice").hidden=false;toast("Check your email to confirm your account.");}else{toast(authMode==="signup"?"Welcome to the board!":"Welcome back!");} }catch(err){toast(err.message||"Something went wrong.");}finally{btn.disabled=false;btn.textContent=authMode==="login"?"Log in to the board →":"Join the class board →";}
+  const configured = SUPABASE_URL.startsWith("https://") &&
+    (SUPABASE_ANON_KEY.startsWith("eyJ") || SUPABASE_ANON_KEY.startsWith("sb_publishable_"));
+
+  function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({
+      "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+    }[c]));
+  }
+  function initials(name) {
+    return String(name || "?").trim().split(/\s+/).slice(0,2).map(x => x[0]).join("").toUpperCase();
+  }
+  function colorFor(value) {
+    const colors = ["#eeeaff","#ffe8ef","#e0f6ed","#fff0cb","#e3efff","#fbe5dc"];
+    let n = 0; for (const c of String(value || "")) n = (n + c.charCodeAt(0)) % colors.length;
+    return colors[n];
+  }
+  function ago(value) {
+    const ms = Date.now() - new Date(value).getTime(), m = Math.floor(ms / 60000);
+    if (m < 1) return "just now";
+    if (m < 60) return m + "m ago";
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + "h ago";
+    return Math.floor(h / 24) + "d ago";
+  }
+  function toast(message) {
+    $("toast").textContent = message;
+    $("toast").classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2800);
+  }
+  function showAuth() {
+    $("authScreen").hidden = false; $("app").hidden = true; $("topActions").hidden = true;
+  }
+  function showApp() {
+    $("authScreen").hidden = true; $("app").hidden = false; $("topActions").hidden = false;
+  }
+  function setAuthMode(mode) {
+    authMode = mode;
+    $("loginTab").classList.toggle("active", mode === "login");
+    $("signupTab").classList.toggle("active", mode === "signup");
+    $("signupFields").hidden = mode !== "signup";
+    $("authSubmit").textContent = mode === "login" ? "Log in to the board →" : "Join the class board →";
+    $("password").autocomplete = mode === "login" ? "current-password" : "new-password";
+  }
+  $("loginTab").addEventListener("click", () => setAuthMode("login"));
+  $("signupTab").addEventListener("click", () => setAuthMode("signup"));
+
+  $("authForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!db) {
+      toast("Sign-up is not available yet: the Supabase database has not been connected.");
+      return;
+    }
+    const email = $("email").value.trim(), password = $("password").value;
+    const button = $("authSubmit");
+    button.disabled = true; button.textContent = "One moment...";
+    try {
+      let result;
+      if (authMode === "signup") {
+        const username = $("username").value.trim().toLowerCase();
+        const display_name = $("displayName").value.trim();
+        if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error("Username must be 3–20 characters using letters, numbers or _.");
+        if (display_name.length < 2) throw new Error("Please enter your name.");
+        result = await db.auth.signUp({email, password, options:{data:{username, display_name}}});
+      } else {
+        result = await db.auth.signInWithPassword({email, password});
+      }
+      if (result.error) throw result.error;
+      if (authMode === "signup" && !result.data.session) {
+        $("emailNotice").hidden = false;
+        toast("Check your email to confirm your account.");
+      } else {
+        toast(authMode === "signup" ? "Welcome to the board!" : "Welcome back!");
+      }
+    } catch (error) {
+      toast(error.message || "Something went wrong.");
+    } finally {
+      button.disabled = false;
+      button.textContent = authMode === "login" ? "Log in to the board →" : "Join the class board →";
+    }
   });
-  async function boot(){if(!configured){$("configNotice").hidden=false;return;}db=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);const {data:{session:s}}=await db.auth.getSession();session=s;if(session)await enterBoard();else showAuth();db.auth.onAuthStateChange((_event,next)=>{session=next;if(next){setTimeout(()=>enterBoard(),0);}else{me=null;showAuth();if(realtimeChannel)db.removeChannel(realtimeChannel);}});}
-  async function enterBoard(){if(!session)return;showApp();const {data,error}=await db.from("profiles").select("id,username,display_name,role").eq("id",session.user.id).single();if(error){toast("Your profile is still being prepared. Refresh in a moment.");return;}me=data;$("topAvatar").textContent=initials(me.display_name);$("topAvatar").style.background=colorFor(me.username);$("topName").textContent=me.display_name;$("composerAvatar").textContent=initials(me.display_name);$("composerAvatar").style.background=colorFor(me.username);$("welcomeTitle").textContent="Hey "+me.display_name.split(" ")[0]+", welcome to the board!";$("adminBtn").hidden=me.role!=="admin";await loadPeople();await loadFeed();await loadNotifications();subscribeRealtime();}
-  $("signOutBtn").onclick=async()=>{await db.auth.signOut();toast("Signed out.");};
-  async function loadPeople(){const {data,error}=await db.from("profiles").select("id,username,display_name,role").order("display_name");if(error){console.warn(error);return;}classmates=data||[];$("peopleList").innerHTML=classmates.slice(0,7).map(p=>'<div class="person"><div class="author-avatar" style="background:'+colorFor(p.username)+'">'+escapeHTML(initials(p.display_name))+'</div><div><span class="person-name">'+escapeHTML(p.display_name)+(p.role==="admin"?' <span class="admin-pill">ADMIN</span>':'')+'</span><span class="person-handle">@'+escapeHTML(p.username)+'</span></div></div>').join("")||'<span class="hint">No classmates yet.</span>';}
-  function linkMentions(text){return escapeHTML(text).replace(/@([a-zA-Z0-9_]{3,20})/g,'<span class="mention">@$1</span>');}
-  async function loadFeed(){const {data,error}=await db.from("posts").select("id,body,user_id,created_at,author:profiles!posts_user_id_fkey(id,username,display_name,role)").order("created_at",{ascending:false}).limit(60);if(error){$("postList").innerHTML='<div class="card empty"><div class="big">🌧️</div><h3>Could not load the board</h3><p>'+escapeHTML(error.message)+'</p></div>';return;}postsCache=data||[];if(!postsCache.length){$("postList").innerHTML='<div class="card empty"><div class="big">📌</div><h3>It's a fresh board!</h3><p>Be the first to leave a note for your classmates.</p></div>';return;}
-    const ids=postsCache.map(p=>p.id);const [cr,rr]=await Promise.all([db.from("comments").select("id,post_id,body,user_id,created_at,author:profiles!comments_user_id_fkey(username,display_name)").in("post_id",ids).order("created_at"),db.from("reactions").select("post_id,user_id,emoji").in("post_id",ids)]);const comments=cr.data||[],reactions=rr.data||[];const grouped={};comments.forEach(c=>(grouped[c.post_id]??=[]).push(c));const rg={};reactions.forEach(r=>(rg[r.post_id]??=[]).push(r));
-    $("postList").innerHTML=postsCache.map(p=>renderPost(p,grouped[p.id]||[],rg[p.id]||[])).join("");
+
+  async function boot() {
+    if (!configured) {
+      $("configNotice").hidden = false;
+      $("configNotice").textContent = "The page is ready, but accounts cannot be created until the new Supabase database is connected.";
+      return;
+    }
+    db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const {data:{session:currentSession}} = await db.auth.getSession();
+    session = currentSession;
+    if (session) await enterBoard(); else showAuth();
+    db.auth.onAuthStateChange((_event, nextSession) => {
+      session = nextSession;
+      if (nextSession) setTimeout(() => enterBoard(), 0);
+      else {
+        me = null; showAuth();
+        if (realtimeChannel) db.removeChannel(realtimeChannel);
+      }
+    });
   }
-  function renderPost(p,comments,reactions){const a=p.author||{},mine=p.user_id===me.id,admin=me.role==="admin",counts={};reactions.forEach(r=>counts[r.emoji]=(counts[r.emoji]||0)+1);const emojis=["❤️","😂","👍","🔥","🎉"];const react=emojis.map(e=>'<button class="reaction '+(reactions.some(r=>r.user_id===me.id&&r.emoji===e)?'active':'')+'" onclick="toggleReaction(\\''+p.id+'\\',\\''+e+'\\')">'+e+' '+(counts[e]||"")+'</button>').join("");
-    const commentHTML=comments.map(c=>'<div class="comment"><div class="author-avatar" style="background:'+colorFor(c.author?.username)+'">'+escapeHTML(initials(c.author?.display_name))+'</div><div class="comment-text"><strong>'+escapeHTML(c.author?.display_name||"Classmate")+'</strong>'+linkMentions(c.body)+'</div></div>').join("");
-    return '<article class="card post" id="post-'+p.id+'"><div class="post-head"><div class="author"><div class="author-avatar" style="background:'+colorFor(a.username)+'">'+escapeHTML(initials(a.display_name))+'</div><div><span class="author-name">'+escapeHTML(a.display_name||"Classmate")+(a.role==="admin"?' <span class="admin-pill">ADMIN</span>':'')+'</span><span class="handle">@'+escapeHTML(a.username||"student")+'</span></div></div><div style="display:flex;align-items:center;gap:5px"><span class="post-time">'+ago(p.created_at)+'</span>'+(mine||admin?'<button class="tiny-btn" onclick="deletePost(\\''+p.id+'\\')">Delete</button>':'<button class="tiny-btn" onclick="reportPost(\\''+p.id+'\\')">Report</button>')+'</div></div><div class="post-body">'+linkMentions(p.body)+'</div><div class="post-footer"><div class="reaction-row">'+react+'</div><div class="post-actions"><button class="tiny-btn" onclick="focusComment(\\''+p.id+'\\')">♡ '+comments.length+' comments</button></div></div><div class="comments" id="comments-'+p.id+'">'+commentHTML+'<form class="comment-form" onsubmit="addComment(event,\\''+p.id+'\\')"><input id="comment-'+p.id+'" maxlength="500" placeholder="Write a kind comment..." required><button>Send ↗</button></form></div></article>';
+
+  async function enterBoard() {
+    if (!session) return;
+    showApp();
+    const {data, error} = await db.from("profiles")
+      .select("id,username,display_name,role").eq("id", session.user.id).single();
+    if (error) { toast("Your profile is still being prepared. Refresh in a moment."); return; }
+    me = data;
+    $("topAvatar").textContent = initials(me.display_name);
+    $("topAvatar").style.background = colorFor(me.username);
+    $("topName").textContent = me.display_name;
+    $("composerAvatar").textContent = initials(me.display_name);
+    $("composerAvatar").style.background = colorFor(me.username);
+    $("welcomeTitle").textContent = "Hey " + me.display_name.split(" ")[0] + ", welcome to the board!";
+    $("adminBtn").hidden = me.role !== "admin";
+    await loadPeople(); await loadFeed(); await loadNotifications(); subscribeRealtime();
   }
-  window.toggleReaction=async(postId,emoji)=>{const {data,error}=await db.from("reactions").select("post_id").eq("post_id",postId).eq("user_id",me.id).eq("emoji",emoji).maybeSingle();if(error){toast(error.message);return;}if(data){const r=await db.from("reactions").delete().eq("post_id",postId).eq("user_id",me.id).eq("emoji",emoji);if(r.error)toast(r.error.message);}else{const r=await db.from("reactions").insert({post_id:postId,user_id:me.id,emoji});if(r.error)toast(r.error.message);}await loadFeed();};
-  window.addComment=async(event,postId)=>{event.preventDefault();const input=$("comment-"+postId),body=input.value.trim();if(!body)return;const {error}=await db.from("comments").insert({post_id:postId,user_id:me.id,body});if(error)toast(error.message);else{input.value="";await loadFeed();}};
-  window.focusComment=id=>{const input=$("comment-"+id);if(input)input.focus();};
-  window.deletePost=async id=>{if(!confirm("Delete this post?"))return;const {error}=await db.from("posts").delete().eq("id",id);if(error)toast(error.message);else{toast("Post removed.");await loadFeed();}};
-  window.reportPost=async id=>{const reason=prompt("What's the concern? Please keep your report respectful and specific.");if(!reason||!reason.trim())return;const {error}=await db.from("reports").insert({post_id:id,reporter_id:me.id,reason:reason.trim().slice(0,500)});if(error)toast(error.message);else toast("Report sent to the class admin.");};
-  $("publishBtn").onclick=async()=>{const body=$("postText").value.trim();if(!body){toast("Write a little note first.");return;}const btn=$("publishBtn");btn.disabled=true;const {error}=await db.from("posts").insert({user_id:me.id,body});btn.disabled=false;if(error)toast(error.message);else{$("postText").value="";$("tagSuggestions").style.display="none";toast("Your note is on the board!");await loadFeed();}};
-  $("postText").addEventListener("input",()=>{const el=$("postText"),pos=el.selectionStart,before=el.value.slice(0,pos),match=before.match(/@([a-zA-Z0-9_]*)$/);const box=$("tagSuggestions");if(!match){box.style.display="none";return;}const q=match[1].toLowerCase();const list=classmates.filter(p=>p.username.includes(q)).slice(0,6);if(!list.length){box.style.display="none";return;}box.innerHTML=list.map(p=>'<button type="button" data-username="'+escapeHTML(p.username)+'"><strong>'+escapeHTML(p.display_name)+'</strong> <span style="color:#999">@'+escapeHTML(p.username)+'</span></button>').join("");box.style.display="block";box.querySelectorAll("button").forEach(b=>b.onclick=()=>{const start=before.lastIndexOf("@");el.value=el.value.slice(0,start)+"@"+b.dataset.username+" "+el.value.slice(pos);el.focus();box.style.display="none";});});
-  async function subscribeRealtime(){if(realtimeChannel)await db.removeChannel(realtimeChannel);realtimeChannel=db.channel("classroom-live-board").on("postgres_changes",{event:"*",schema:"public",table:"posts"},()=>loadFeed()).on("postgres_changes",{event:"*",schema:"public",table:"comments"},()=>loadFeed()).on("postgres_changes",{event:"*",schema:"public",table:"reactions"},()=>loadFeed()).on("postgres_changes",{event:"*",schema:"public",table:"profiles"},()=>loadPeople()).subscribe();}
-  async function loadNotifications(){const {data,error}=await db.from("notifications").select("id,message,created_at,read,actor:profiles!notifications_actor_id_fkey(username,display_name)").eq("recipient_id",me.id).order("created_at",{ascending:false}).limit(15);if(error){console.warn(error);$("noticeCount").textContent="";return;}const unread=(data||[]).filter(n=>!n.read).length;$("noticeCount").textContent=unread?unread:"";$("noticeBtn").title=unread+" unread updates";window.noticeData=data||[];}
-  async function openModal(title,html){$("modalTitle").textContent=title;$("modalContent").innerHTML=html;$("modalBackdrop").classList.add("open");}
-  function closeModal(){$("modalBackdrop").classList.remove("open");}$("closeModal").onclick=closeModal;$("modalBackdrop").addEventListener("click",e=>{if(e.target===$("modalBackdrop"))closeModal();});
-  $("noticeBtn").onclick=$("mobileNotice").onclick=async()=>{await loadNotifications();const rows=(window.noticeData||[]).map(n=>'<div class="report-row"><strong>'+escapeHTML(n.actor?.display_name||"A classmate")+'</strong> '+escapeHTML(n.message)+'<p>'+ago(n.created_at)+(n.read?' · Read':' · New')+'</p></div>').join("");await openModal("Your updates",rows||'<p class="hint">No updates yet. When a classmate tags you, you'll see it here.</p>');await db.from("notifications").update({read:true}).eq("recipient_id",me.id).eq("read",false);$("noticeCount").textContent="";};
-  $("adminBtn").onclick=async()=>{if(me.role!=="admin")return;const [ur,rr]=await Promise.all([db.from("profiles").select("id,username,display_name,role").order("display_name"),db.from("reports").select("id,reason,created_at,post_id,reporter:profiles!reports_reporter_id_fkey(username,display_name)").eq("status","open").order("created_at",{ascending:false})]);let peopleHTML=(ur.data||[]).map(p=>'<div class="admin-user"><div><strong style="font-size:12px">'+escapeHTML(p.display_name)+'</strong><div class="hint">@'+escapeHTML(p.username)+'</div></div><select class="role-select" onchange="changeRole(\\''+p.id+'\\',this.value)" '+(p.id===me.id?'disabled':'')+'><option value="student" '+(p.role==="student"?"selected":"")+'>Student</option><option value="admin" '+(p.role==="admin"?"selected":"")+'>Admin</option></select></div>').join("");let reportsHTML=(rr.data||[]).map(r=>'<div class="report-row"><strong>Reported by @'+escapeHTML(r.reporter?.username||"student")+'</strong><p>'+escapeHTML(r.reason)+'</p><button class="tiny-btn" onclick="dismissReport(\\''+r.id+'\\')">Mark reviewed</button>'+(r.post_id?' · <button class="tiny-btn" onclick="goToPost(\\''+r.post_id+'\\')">View post</button>':'')+'</div>').join("")||'<p class="hint">No open reports. Nice work, everyone!</p>';await openModal("Class admin tools",'<p class="hint">Manage classroom accounts and review posts that classmates have reported.</p><h3 style="font:800 13px Manrope;margin:18px 0 5px">CLASS ACCOUNTS</h3>'+peopleHTML+'<h3 style="font:800 13px Manrope;margin:22px 0 5px">OPEN REPORTS</h3>'+reportsHTML);};
-  window.changeRole=async(id,role)=>{if(!["admin","student"].includes(role))return;const {error}=await db.rpc("admin_set_role",{target_user:id,new_role:role});if(error){toast(error.message);return;}toast("Account role updated.");await loadPeople();if(id===me.id){await enterBoard();}else $("adminBtn").click();};
-  window.dismissReport=async id=>{const {error}=await db.from("reports").update({status:"reviewed"}).eq("id",id);if(error)toast(error.message);else{$("adminBtn").click();toast("Report marked reviewed.");}};
-  window.goToPost=id=>{closeModal();document.getElementById("post-"+id)?.scrollIntoView({behavior:"smooth",block:"center"});};
-  $("writeNav").onclick=$("mobileWrite").onclick=()=>{$("postText").focus();$("composer").scrollIntoView({behavior:"smooth",block:"center"});};
-  $("peopleNav").onclick=$("mobilePeople").onclick=()=>{$("people").scrollIntoView({behavior:"smooth",block:"center"});};
-  $("mobileFeed").onclick=()=>$("feed").scrollIntoView({behavior:"smooth"});
-  if(configured)boot();else{showAuth();$("configNotice").hidden=false;}
+  $("signOutBtn").addEventListener("click", async () => {
+    if (db) { await db.auth.signOut(); toast("Signed out."); }
+  });
+
+  async function loadPeople() {
+    const {data, error} = await db.from("profiles")
+      .select("id,username,display_name,role").order("display_name");
+    if (error) { console.warn(error); return; }
+    classmates = data || [];
+    $("peopleList").innerHTML = classmates.slice(0,7).map(person =>
+      "<div class='person'><div class='author-avatar' style='background:" + colorFor(person.username) + "'>" +
+      escapeHTML(initials(person.display_name)) + "</div><div><span class='person-name'>" +
+      escapeHTML(person.display_name) +
+      (person.role === "admin" ? " <span class='admin-pill'>ADMIN</span>" : "") +
+      "</span><span class='person-handle'>@" + escapeHTML(person.username) + "</span></div></div>"
+    ).join("") || "<span class='hint'>No classmates yet.</span>";
+  }
+  function linkMentions(value) {
+    return escapeHTML(value).replace(/@([a-zA-Z0-9_]{3,20})/g, "<span class='mention'>@$1</span>");
+  }
+
+  async function loadFeed() {
+    const {data, error} = await db.from("posts")
+      .select("id,body,user_id,created_at,author:profiles!posts_user_id_fkey(id,username,display_name,role)")
+      .order("created_at", {ascending:false}).limit(60);
+    if (error) {
+      $("postList").innerHTML = "<div class='card empty'><div class='big'>🌧️</div><h3>Could not load the board</h3><p>" +
+        escapeHTML(error.message) + "</p></div>";
+      return;
+    }
+    const posts = data || [];
+    if (!posts.length) {
+      $("postList").innerHTML = "<div class='card empty'><div class='big'>📌</div><h3>It's a fresh board!</h3><p>Be the first to leave a note for your classmates.</p></div>";
+      return;
+    }
+    const ids = posts.map(post => post.id);
+    const [commentResult, reactionResult] = await Promise.all([
+      db.from("comments").select("id,post_id,body,user_id,created_at,author:profiles!comments_user_id_fkey(username,display_name)")
+        .in("post_id", ids).order("created_at"),
+      db.from("reactions").select("post_id,user_id,emoji").in("post_id", ids)
+    ]);
+    const comments = commentResult.data || [], reactions = reactionResult.data || [];
+    const commentsByPost = {}, reactionsByPost = {};
+    comments.forEach(comment => (commentsByPost[comment.post_id] ||= []).push(comment));
+    reactions.forEach(reaction => (reactionsByPost[reaction.post_id] ||= []).push(reaction));
+    $("postList").innerHTML = posts.map(post =>
+      renderPost(post, commentsByPost[post.id] || [], reactionsByPost[post.id] || [])
+    ).join("");
+  }
+
+  function renderPost(post, comments, reactions) {
+    const author = post.author || {};
+    const canDelete = post.user_id === me.id || me.role === "admin";
+    const counts = {};
+    reactions.forEach(reaction => counts[reaction.emoji] = (counts[reaction.emoji] || 0) + 1);
+    const emojis = ["❤️","😂","👍","🔥","🎉"];
+    const reactionButtons = emojis.map(emoji => {
+      const active = reactions.some(reaction => reaction.user_id === me.id && reaction.emoji === emoji);
+      return "<button class='reaction " + (active ? "active" : "") +
+        "' data-action='reaction' data-post-id='" + escapeHTML(post.id) + "' data-emoji='" + emoji + "'>" +
+        emoji + " " + (counts[emoji] || "") + "</button>";
+    }).join("");
+    const commentHTML = comments.map(comment =>
+      "<div class='comment'><div class='author-avatar' style='background:" + colorFor(comment.author?.username) + "'>" +
+      escapeHTML(initials(comment.author?.display_name)) + "</div><div class='comment-text'><strong>" +
+      escapeHTML(comment.author?.display_name || "Classmate") + "</strong>" + linkMentions(comment.body) + "</div></div>"
+    ).join("");
+    const postAction = canDelete
+      ? "<button class='tiny-btn' data-action='delete-post' data-post-id='" + escapeHTML(post.id) + "'>Delete</button>"
+      : "<button class='tiny-btn' data-action='report-post' data-post-id='" + escapeHTML(post.id) + "'>Report</button>";
+    return "<article class='card post' id='post-" + escapeHTML(post.id) + "'>" +
+      "<div class='post-head'><div class='author'><div class='author-avatar' style='background:" + colorFor(author.username) + "'>" +
+      escapeHTML(initials(author.display_name)) + "</div><div><span class='author-name'>" +
+      escapeHTML(author.display_name || "Classmate") +
+      (author.role === "admin" ? " <span class='admin-pill'>ADMIN</span>" : "") +
+      "</span><span class='handle'>@" + escapeHTML(author.username || "student") +
+      "</span></div></div><div style='display:flex;align-items:center;gap:5px'><span class='post-time'>" +
+      ago(post.created_at) + "</span>" + postAction + "</div></div>" +
+      "<div class='post-body'>" + linkMentions(post.body) + "</div>" +
+      "<div class='post-footer'><div class='reaction-row'>" + reactionButtons +
+      "</div><div class='post-actions'><button class='tiny-btn' data-action='focus-comment' data-post-id='" +
+      escapeHTML(post.id) + "'>♡ " + comments.length + " comments</button></div></div>" +
+      "<div class='comments' id='comments-" + escapeHTML(post.id) + "'>" + commentHTML +
+      "<form class='comment-form' data-action='comment' data-post-id='" + escapeHTML(post.id) +
+      "'><input maxlength='500' placeholder='Write a kind comment...' required><button>Send ↗</button></form></div></article>";
+  }
+
+  $("postList").addEventListener("click", async event => {
+    const button = event.target.closest("[data-action]");
+    if (!button) return;
+    const action = button.dataset.action, postId = button.dataset.postId;
+    if (action === "reaction") await toggleReaction(postId, button.dataset.emoji);
+    if (action === "delete-post") await deletePost(postId);
+    if (action === "report-post") await reportPost(postId);
+    if (action === "focus-comment") {
+      const input = $("comments-" + postId)?.querySelector("input");
+      if (input) input.focus();
+    }
+  });
+  $("postList").addEventListener("submit", async event => {
+    const form = event.target.closest("form[data-action='comment']");
+    if (!form) return;
+    event.preventDefault();
+    const input = form.querySelector("input");
+    const body = input.value.trim();
+    if (!body) return;
+    const {error} = await db.from("comments").insert({
+      post_id: form.dataset.postId, user_id: me.id, body
+    });
+    if (error) toast(error.message);
+    else { input.value = ""; await loadFeed(); }
+  });
+
+  async function toggleReaction(postId, emoji) {
+    const {data, error} = await db.from("reactions").select("post_id")
+      .eq("post_id", postId).eq("user_id", me.id).eq("emoji", emoji).maybeSingle();
+    if (error) { toast(error.message); return; }
+    if (data) {
+      const result = await db.from("reactions").delete()
+        .eq("post_id", postId).eq("user_id", me.id).eq("emoji", emoji);
+      if (result.error) toast(result.error.message);
+    } else {
+      const result = await db.from("reactions").insert({post_id:postId,user_id:me.id,emoji});
+      if (result.error) toast(result.error.message);
+    }
+    await loadFeed();
+  }
+  async function deletePost(postId) {
+    if (!confirm("Delete this post?")) return;
+    const {error} = await db.from("posts").delete().eq("id", postId);
+    if (error) toast(error.message); else { toast("Post removed."); await loadFeed(); }
+  }
+  async function reportPost(postId) {
+    const reason = prompt("What's the concern? Please keep your report respectful and specific.");
+    if (!reason || !reason.trim()) return;
+    const {error} = await db.from("reports").insert({
+      post_id:postId, reporter_id:me.id, reason:reason.trim().slice(0,500)
+    });
+    if (error) toast(error.message); else toast("Report sent to the class admin.");
+  }
+
+  $("publishBtn").addEventListener("click", async () => {
+    const body = $("postText").value.trim();
+    if (!body) { toast("Write a little note first."); return; }
+    const button = $("publishBtn");
+    button.disabled = true;
+    const {error} = await db.from("posts").insert({user_id:me.id, body});
+    button.disabled = false;
+    if (error) toast(error.message);
+    else {
+      $("postText").value = ""; $("tagSuggestions").style.display = "none";
+      toast("Your note is on the board!"); await loadFeed();
+    }
+  });
+
+  $("postText").addEventListener("input", () => {
+    const input = $("postText"), position = input.selectionStart;
+    const before = input.value.slice(0, position), match = before.match(/@([a-zA-Z0-9_]*)$/);
+    const box = $("tagSuggestions");
+    if (!match) { box.style.display = "none"; return; }
+    const query = match[1].toLowerCase();
+    const matches = classmates.filter(person => person.username.includes(query)).slice(0,6);
+    if (!matches.length) { box.style.display = "none"; return; }
+    box.innerHTML = matches.map(person =>
+      "<button type='button' data-username='" + escapeHTML(person.username) + "'><strong>" +
+      escapeHTML(person.display_name) + "</strong> <span style='color:#999'>@" +
+      escapeHTML(person.username) + "</span></button>"
+    ).join("");
+    box.style.display = "block";
+  });
+  $("tagSuggestions").addEventListener("click", event => {
+    const button = event.target.closest("button[data-username]");
+    if (!button) return;
+    const input = $("postText"), position = input.selectionStart, before = input.value.slice(0, position);
+    const start = before.lastIndexOf("@");
+    if (start < 0) return;
+    input.value = input.value.slice(0,start) + "@" + button.dataset.username + " " + input.value.slice(position);
+    input.focus(); $("tagSuggestions").style.display = "none";
+  });
+
+  async function subscribeRealtime() {
+    if (realtimeChannel) await db.removeChannel(realtimeChannel);
+    realtimeChannel = db.channel("classroom-live-board")
+      .on("postgres_changes",{event:"*",schema:"public",table:"posts"},loadFeed)
+      .on("postgres_changes",{event:"*",schema:"public",table:"comments"},loadFeed)
+      .on("postgres_changes",{event:"*",schema:"public",table:"reactions"},loadFeed)
+      .on("postgres_changes",{event:"*",schema:"public",table:"profiles"},loadPeople)
+      .subscribe();
+  }
+  async function loadNotifications() {
+    const {data, error} = await db.from("notifications")
+      .select("id,message,created_at,read,actor:profiles!notifications_actor_id_fkey(username,display_name)")
+      .eq("recipient_id",me.id).order("created_at",{ascending:false}).limit(15);
+    if (error) { console.warn(error); $("noticeCount").textContent = ""; return; }
+    const unread = (data || []).filter(item => !item.read).length;
+    $("noticeCount").textContent = unread ? unread : "";
+    $("noticeBtn").title = unread + " unread updates";
+    window.noticeData = data || [];
+  }
+
+  async function openModal(title, html) {
+    $("modalTitle").textContent = title;
+    $("modalContent").innerHTML = html;
+    $("modalBackdrop").classList.add("open");
+  }
+  function closeModal() { $("modalBackdrop").classList.remove("open"); }
+  $("closeModal").addEventListener("click", closeModal);
+  $("modalBackdrop").addEventListener("click", event => {
+    if (event.target === $("modalBackdrop")) closeModal();
+  });
+
+  async function showNotifications() {
+    await loadNotifications();
+    const rows = (window.noticeData || []).map(item =>
+      "<div class='report-row'><strong>" + escapeHTML(item.actor?.display_name || "A classmate") +
+      "</strong> " + escapeHTML(item.message) + "<p>" + ago(item.created_at) +
+      (item.read ? " · Read" : " · New") + "</p></div>"
+    ).join("");
+    await openModal("Your updates", rows ||
+      "<p class='hint'>No updates yet. When a classmate tags you, you'll see it here.</p>");
+    await db.from("notifications").update({read:true}).eq("recipient_id",me.id).eq("read",false);
+    $("noticeCount").textContent = "";
+  }
+  $("noticeBtn").addEventListener("click", showNotifications);
+  $("mobileNotice").addEventListener("click", showNotifications);
+
+  $("adminBtn").addEventListener("click", async () => {
+    if (!me || me.role !== "admin") return;
+    const [userResult, reportResult] = await Promise.all([
+      db.from("profiles").select("id,username,display_name,role").order("display_name"),
+      db.from("reports").select("id,reason,created_at,post_id,reporter:profiles!reports_reporter_id_fkey(username,display_name)")
+        .eq("status","open").order("created_at",{ascending:false})
+    ]);
+    const peopleHTML = (userResult.data || []).map(person =>
+      "<div class='admin-user'><div><strong style='font-size:12px'>" +
+      escapeHTML(person.display_name) + "</strong><div class='hint'>@" +
+      escapeHTML(person.username) + "</div></div><select class='role-select' data-action='change-role' data-user-id='" +
+      escapeHTML(person.id) + "' " + (person.id === me.id ? "disabled" : "") + ">" +
+      "<option value='student' " + (person.role === "student" ? "selected" : "") + ">Student</option>" +
+      "<option value='admin' " + (person.role === "admin" ? "selected" : "") + ">Admin</option></select></div>"
+    ).join("");
+    const reportsHTML = (reportResult.data || []).map(report =>
+      "<div class='report-row'><strong>Reported by @" +
+      escapeHTML(report.reporter?.username || "student") + "</strong><p>" +
+      escapeHTML(report.reason) + "</p><button class='tiny-btn' data-action='review-report' data-report-id='" +
+      escapeHTML(report.id) + "'>Mark reviewed</button>" +
+      (report.post_id ? " · <button class='tiny-btn' data-action='view-post' data-post-id='" +
+        escapeHTML(report.post_id) + "'>View post</button>" : "") + "</div>"
+    ).join("") || "<p class='hint'>No open reports. Nice work, everyone!</p>";
+    await openModal("Class admin tools",
+      "<p class='hint'>Manage classroom accounts and review posts that classmates have reported.</p>" +
+      "<h3 style='font:800 13px Manrope;margin:18px 0 5px'>CLASS ACCOUNTS</h3>" + peopleHTML +
+      "<h3 style='font:800 13px Manrope;margin:22px 0 5px'>OPEN REPORTS</h3>" + reportsHTML);
+  });
+
+  $("modalContent").addEventListener("change", async event => {
+    const select = event.target.closest("select[data-action='change-role']");
+    if (!select) return;
+    const newRole = select.value, targetUser = select.dataset.userId;
+    if (!["admin","student"].includes(newRole)) return;
+    const {error} = await db.rpc("admin_set_role",{target_user:targetUser,new_role:newRole});
+    if (error) { toast(error.message); return; }
+    toast("Account role updated.");
+    await loadPeople();
+    if (targetUser === me.id) await enterBoard();
+    else $("adminBtn").click();
+  });
+  $("modalContent").addEventListener("click", async event => {
+    const button = event.target.closest("button[data-action]");
+    if (!button) return;
+    if (button.dataset.action === "review-report") {
+      const {error} = await db.from("reports").update({status:"reviewed"}).eq("id",button.dataset.reportId);
+      if (error) toast(error.message);
+      else { toast("Report marked reviewed."); $("adminBtn").click(); }
+    }
+    if (button.dataset.action === "view-post") {
+      const postId = button.dataset.postId; closeModal();
+      $("post-" + postId)?.scrollIntoView({behavior:"smooth",block:"center"});
+    }
+  });
+
+  $("writeNav").addEventListener("click", () => {
+    $("postText").focus(); $("composer").scrollIntoView({behavior:"smooth",block:"center"});
+  });
+  $("mobileWrite").addEventListener("click", () => {
+    $("postText").focus(); $("composer").scrollIntoView({behavior:"smooth",block:"center"});
+  });
+  $("peopleNav").addEventListener("click", () => $("people").scrollIntoView({behavior:"smooth",block:"center"}));
+  $("mobilePeople").addEventListener("click", () => $("people").scrollIntoView({behavior:"smooth",block:"center"}));
+  $("mobileFeed").addEventListener("click", () => $("feed").scrollIntoView({behavior:"smooth"}));
+
+  showAuth();
+  if (configured) boot();
+  else {
+    $("configNotice").hidden = false;
+    $("configNotice").textContent = "Account creation is temporarily unavailable because the new Supabase database has not been connected yet. The login and sign-up tabs should still switch normally.";
+  }
+
 </script>
 </body>
 </html>
