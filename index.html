@@ -106,7 +106,7 @@
   const SUPABASE_ANON_KEY = "YOUR_SUPABASE_PUBLISHABLE_KEY";
   let db = null, session = null, me = null, classmates = [], postsCache = [], authMode = "login", realtimeChannel = null, toastTimer = null;
   const $ = (id) => document.getElementById(id);
-  const configured = SUPABASE_URL.startsWith("https://") && SUPABASE_ANON_KEY.startsWith("eyJ") || SUPABASE_ANON_KEY.startsWith("sb_publishable_");
+  const configured = SUPABASE_URL.startsWith("https://") && (SUPABASE_ANON_KEY.startsWith("eyJ") || SUPABASE_ANON_KEY.startsWith("sb_publishable_"));
   function escapeHTML(value){return String(value ?? "").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
   function initials(name){return String(name||"?").trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();}
   function colorFor(text){const colors=["#eeeaff","#ffe8ef","#e0f6ed","#fff0cb","#e3efff","#fbe5dc"];let n=0;for(const c of String(text||""))n=(n+c.charCodeAt(0))%colors.length;return colors[n];}
