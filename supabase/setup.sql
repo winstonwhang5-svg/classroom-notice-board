@@ -143,8 +143,10 @@ create trigger on_comment_notify_author after insert on public.comments
 for each row execute function public.notify_post_comment();
 revoke all on function public.notify_post_comment() from public, anon, authenticated;
 
--- Admin-only role changes. Role is never read from user-editable signup metadata.
-create or replace function public.admin_set_role(target_user uuid, new_role text)
+-- Admin-only role changes. Authorization runs through a non-exposed schema.
+create schema if not exists private;
+
+create or replace function private.admin_set_role_impl(target_user uuid, new_role text)
 returns void
 language plpgsql
 security definer
@@ -166,6 +168,19 @@ begin
   update public.profiles set role = new_role where id = target_user;
   if not found then raise exception 'Account not found.'; end if;
 end;
+$$;
+revoke all on function private.admin_set_role_impl(uuid,text) from public, anon, authenticated;
+grant usage on schema private to authenticated;
+grant execute on function private.admin_set_role_impl(uuid,text) to authenticated;
+
+-- Public RPC is invoker-only; privileged implementation remains outside exposed API schemas.
+create or replace function public.admin_set_role(target_user uuid, new_role text)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+  select private.admin_set_role_impl(target_user, new_role);
 $$;
 revoke all on function public.admin_set_role(uuid,text) from public, anon;
 grant execute on function public.admin_set_role(uuid,text) to authenticated;
