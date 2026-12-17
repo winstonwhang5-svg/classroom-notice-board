@@ -10,12 +10,12 @@ A friendly classroom social board built with plain HTML/CSS/JavaScript, Supabase
 - Row Level Security on all exposed tables
 
 ## Setup
-1. Create a new Supabase project in the Singapore region (`ap-southeast-1`).
+1. The Supabase project is already created: `classroom-noticeboard` (`uzqizfwvrpwnuldloyxg`) in Singapore (`ap-southeast-1`).
 2. In the Supabase SQL Editor, run the complete script at [supabase/setup.sql](supabase/setup.sql).
 3. In Supabase Project Settings → API, copy the Project URL and publishable key.
-4. Replace `YOUR_SUPABASE_URL` and `YOUR_SUPABASE_PUBLISHABLE_KEY` near the top of the script in `index.html`.
-5. Commit the change to `main`. Vercel is linked to this repository and will deploy automatically.
-6. In Supabase Auth settings, set the Site URL to the Vercel production domain and add the preview domain(s) to the redirect allow list if email confirmation is enabled.
+4. The live app is already connected to the new project's URL and publishable key in `index.html`.
+5. Vercel is linked to this repository and deploys automatically from `main`.
+6. In Supabase Dashboard → Authentication → URL Configuration, set Site URL to `https://classroom-notice-board.vercel.app` and add `https://classroom-notice-board.vercel.app/**` to the Redirect URLs allow list. This ensures confirmation links return to the board.
 
 ## Important security notes
 - Only the Supabase publishable key belongs in browser code. Never place a service-role or secret key in `index.html`.
